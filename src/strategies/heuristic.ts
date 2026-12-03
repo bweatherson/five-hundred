@@ -4,6 +4,7 @@ import { Card, Suit, SUITS, isJoker, rankOf, suitOf } from "../cards.ts";
 import { Bid, BidAction, Strain, STRAINS, bidValue, teamOf, effectiveSuit, isLeftBower, isRightBower, isTrump } from "../rules.ts";
 import { BidView, DiscardView, PlayView, Strategy } from "../player.ts";
 import { knownVoids } from "./sampling.ts";
+import { misereSearchDiscard, misereSearchPlay } from "./misere-search.ts";
 import { fittedTricks } from "./features.ts";
 
 export type EstimateModel = "classic" | "fit";
@@ -167,6 +168,22 @@ export interface HeuristicParams {
   misereBid: number;
   /** Misère bidder's lead (with misereBid & 1): only lead from suits whose lowest card has at most this many unseen cards below it; if there are none, lead the card with the fewest (−1 = off). */
   misereLeadBelow: number;
+  /** Misère defenders, up to this trick (0 = off): lead the lowest card of the shortest suit the bidder may hold, counting a suit as one longer if that card has no unseen card below it. Closed misère only. */
+  misereDefLead: number;
+  /** Misère bidder chooses the three discards by sampling this many deals (0 = by rule). */
+  misereSearchDiscard: number;
+  /** Misère bidder's opening lead by a score (see misereOpeningLead) instead of the rules above. */
+  misereOpen: number;
+  /** Misère bidder, following suit with nothing under the winning card: 0 = always play the highest; 1 = if someone is still to play, play the lowest and hope to be beaten. */
+  misereBidDuck: number;
+  /** Misère play by sampling and solving this many deals (0 = use the rules above). */
+  misereSearch: number;
+  /** Share of the search score that comes from playing the deals out by the rules rather than solving them (0-1). */
+  misereSearchMix: number;
+  /** Who searches: 1 = the bidder, 2 = the defenders, 3 = both. */
+  misereSearchWho: number;
+  /** Defenders' search: most net risks a bidder's ten cards are assumed to have. */
+  misereSearchRisk: number;
   /** Bidder drawing trumps without the boss trump: lead the highest trump instead of the lowest. */
   drawHigh: boolean;
   /** Bidder's partner: when the bidder leads a trump that isn't boss, play the Joker on it. */
@@ -189,6 +206,14 @@ export interface HeuristicParams {
   ruffAwareBoss: number; // bitmask: 1 = when leading, 2 = when following
   /** Defenders: lead-choice penalty for a suit the bidder has shown out of (and may ruff). */
   avoidBidderVoid: number;
+  /**
+   * Defenders never lead a suit the bidder has shown out of while the bidder may still hold trumps (0 = off).
+   * 1 = always, even if it means leading the Joker; 2 = lead a trump instead if need be, but not the Joker;
+   * 3 = only when another side suit is available.
+   */
+  neverBidderVoid: number;
+  /** ...only when the bidder plays 2nd (2) or 4th (4) to the lead (0 = either). */
+  neverBidderVoidSeat: number;
   /** Defenders: lead-choice penalty for a suit the bidder's partner has shown out of. */
   avoidPartnerVoid: number;
   /** Bidding side: stop leading trumps once both opponents are known (or inferred) to be out of them. */
@@ -272,6 +297,14 @@ export const DEFAULT_HEURISTIC: HeuristicParams = {
   misereDef: 0,
   misereBid: 0,
   misereLeadBelow: -1,
+  misereDefLead: 0,
+  misereSearchDiscard: 0,
+  misereOpen: 0,
+  misereBidDuck: 0,
+  misereSearch: 0,
+  misereSearchMix: 0,
+  misereSearchWho: 3,
+  misereSearchRisk: 1,
   drawHigh: false,
   partnerJoker: false,
   aggression7: 0,
@@ -283,6 +316,8 @@ export const DEFAULT_HEURISTIC: HeuristicParams = {
   bidderKeepMinOut: 0,
   ruffAwareBoss: 0,
   avoidBidderVoid: 0,
+  neverBidderVoid: 0,
+  neverBidderVoidSeat: 0,
   avoidPartnerVoid: 0,
   drawStopVoid: false,
   drawPartnerHolds: 0,
@@ -407,8 +442,21 @@ export function heuristicStrategy(params: Partial<HeuristicParams> = {}, name = 
   return {
     name,
     bid: (v) => chooseBid(v, p),
-    discard: (v) => (v.contract.misere && p.misereModel === "gap" ? misereGapDiscard(v.hand) : chooseDiscard(v, p)),
-    play: (v) => (v.contract.misere ? playMisere(v, p) : playNormal(v, p)),
+    discard: (v) => {
+      if (!v.contract.misere || p.misereModel !== "gap") return chooseDiscard(v, p);
+      if (p.misereSearchDiscard > 0) {
+        return misereSearchDiscard(v, { worlds: p.misereSearchDiscard, tries: 1, maxRisk: 1, mix: p.misereSearchMix, rollout: (x) => playMisere(x, p) }, misereGapDiscard(v.hand));
+      }
+      return misereGapDiscard(v.hand);
+    },
+    play: (v) => {
+      if (!v.contract.misere) return playNormal(v, p);
+      const card = playMisere(v, p);
+      const who = v.seat === v.contract.bidder ? 1 : 2;
+      // Once the bidder has won a trick the hand is decided, so there is nothing to search for.
+      if (p.misereSearch <= 0 || !(p.misereSearchWho & who) || v.tricks.some((t) => t.winner === v.contract.bidder)) return card;
+      return misereSearchPlay(v, { worlds: p.misereSearch, tries: 400, maxRisk: p.misereSearchRisk, mix: p.misereSearchMix, rollout: (x) => playMisere(x, p) }, card);
+    },
   };
 }
 
@@ -547,6 +595,28 @@ function signalBid(v: BidView, p: HeuristicParams, partnerBid: boolean): BidActi
 }
 
 /** Misère discard: throw the cards with the most excess; break ties toward short suits (voids). */
+/**
+ * The misère bidder's opening lead (the only lead the bidder makes: winning a trick ends it).
+ * Wants few lower cards still out, so that someone beats it, and to leave the rest of the suit
+ * safer. A suit's risk is the most, over our cards, of (lower cards out - lower cards we hold).
+ * Keeps the lowest card of a suit if it can't win, and likes to clear a singleton. Ties go to the higher card.
+ */
+export function misereOpeningLead(mine: Card[], unseen: Card[]): Card {
+  let best = mine[0], bestScore = Infinity;
+  for (const su of SUITS) {
+    const cs = mine.filter((c) => suitOf(c) === su).sort((a, b) => rankOf(a) - rankOf(b));
+    const below = cs.map((c) => unseen.filter((x) => !isJoker(x) && suitOf(x) === su && rankOf(x) < rankOf(c)).length);
+    const risk = Math.max(...below.map((n, i) => n - i));
+    cs.forEach((c, i) => {
+      const left = Math.max(-1, ...below.filter((_, j) => j !== i).map((n, j) => n - j));
+      const score = below[i] + left - risk + (i === 0 && below[i] === 0 && cs.length > 1 ? 0.4 : 0) - (cs.length === 1 ? 0.25 : 0)
+        - cs.length * 0.05 - rankOf(c) * 0.02;
+      if (score < bestScore) { bestScore = score; best = c; }
+    });
+  }
+  return best;
+}
+
 export function misereGapDiscard(thirteen: Card[]): Card[] {
   let hand = thirteen.slice();
   const out: Card[] = [];
@@ -638,7 +708,7 @@ export function inferredOutOfTrumps(v: PlayView, seat: number, unseen: Card[], t
 function playNormal(v: PlayView, p: HeuristicParams): Card {
   const trump = v.contract.trump;
   const unseen = unseenCards(v);
-  const legal = v.legal;
+  let legal = v.legal;
   const weAreBidders = sameTeam(v.seat, v.contract.bidder);
   const inControl = (() => {
     if (p.defControl <= 0 || weAreBidders || trump === null || v.contract.bid.kind !== "suit") return false;
@@ -669,6 +739,15 @@ function playNormal(v: PlayView, p: HeuristicParams): Card {
 
   // Leading
   if (v.ledSuit === null) {
+    const bidderPlays = (v.contract.bidder - v.seat + 4) % 4 === 1 ? 2 : 4;
+    if (p.neverBidderVoid > 0 && !weAreBidders && trump !== null
+        && (p.neverBidderVoidSeat === 0 || p.neverBidderVoidSeat === bidderPlays)) {
+      const ok = legal.filter((c) => isJoker(c) || isTrump(c, trump) || !mayRuff(v.contract.bidder, suitOf(c)));
+      const enough = p.neverBidderVoid === 1 ? ok.length > 0
+        : p.neverBidderVoid === 2 ? ok.some((c) => !isJoker(c))
+        : ok.some((c) => !isJoker(c) && !isTrump(c, trump));
+      if (enough) legal = ok;
+    }
     const nonJoker = legal.filter((c) => !isJoker(c));
     if (nonJoker.length === 0) return legal[0];
     if (trump !== null && weAreBidders && p.drawTrumps !== "never") {
@@ -900,6 +979,7 @@ function playMisere(v: PlayView, p: HeuristicParams): Card {
       return SUITS.filter((su) => n(su) > 0).reduce((a, b) => (n(b) < n(a) ? b : a));
     };
     if (v.ledSuit === null) {
+      if (mine.length > 0 && p.misereOpen) return misereOpeningLead(mine, unseenCards(v));
       if (mine.length > 0 && p.misereBid & 1 && v.tricks.length < 3) {
         const hasVoid = SUITS.some((su) => !v.hand.some((c) => !isJoker(c) && suitOf(c) === su));
         if (p.misereLeadBelow >= 0 && (!(p.misereBid & 32) || hasVoid)) {
@@ -939,6 +1019,7 @@ function playMisere(v: PlayView, p: HeuristicParams): Card {
     const win = currentWinner(v)!;
     const under = legal.filter((c) => cardPower(c, v.ledSuit!, null) < win.power && !isJoker(c));
     if (under.length > 0) return highest(under);
+    if (p.misereBidDuck && mine.length > 0 && v.current.length < v.activeSeats.length - 1) return lowest(legal);
     return highest(legal);
   }
 
@@ -960,6 +1041,14 @@ function playMisere(v: PlayView, p: HeuristicParams): Card {
       }
     }
     if (plain.length > 0) {
+      if (!v.exposed && v.tricks.length < p.misereDefLead) {
+        const suits = SUITS.filter((su) => live(su) && plain.some((c) => suitOf(c) === su));
+        if (suits.length > 0) {
+          const low = (su: Suit) => lowest(plain.filter((c) => suitOf(c) === su));
+          const cost = (su: Suit) => plain.filter((c) => suitOf(c) === su).length + (isBottom(low(su)) ? 1 : 0);
+          return low(suits.reduce((a, b) => (cost(b) < cost(a) ? b : a)));
+        }
+      }
       if (p.misereDef & 8 && (v.seat + 1) % 4 !== bidder && v.tricks.length < 6) {
         for (const su of SUITS) {
           const cs = plain.filter((c) => suitOf(c) === su);

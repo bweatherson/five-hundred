@@ -163,6 +163,15 @@ in second seat and void in a side suit it trumps 76% of the time. Forcing it to 
 instead (`sim:policy=tuned2,forceCash=true`) scored −2.1 ± 4.2 points per deal over 3000 deals:
 holding back and cashing early come out about even.
 
+**Testing misère play.** Misères are rare, so this uses deals biased toward them:
+
+```bash
+npx tsx src/misere-lab.ts match 20000 1 closed "tuned20/tuned20" "tuned21/tuned20" "tuned20/tuned21"
+```
+
+Each pair is bidder/defenders, and it prints how often the misère is made. Use `natural-closed` for
+ordinary deals. The top of `src/misere-lab.ts` lists the other commands.
+
 ## Layout
 
 - `src/cards.ts`, `src/rules.ts`: deck, bids, trumps/bowers, legal plays, trick winner, scoring.
@@ -170,7 +179,8 @@ holding back and cashing early come out about even.
 - `src/game.ts`: the auction (no re-entry after passing), the kitty, play, full games.
 - `src/player.ts`: the `Strategy` interface and the views a player sees (no hidden information).
 - `src/strategies/`: `random` (baseline), `heuristic` (tunable rule-of-thumb player),
-  `simulation` (sampling player) with `sampling`, `inference` and `endgame-fast`.
+  `simulation` (sampling player) with `sampling`, `inference` and `endgame-fast`; `misere-search` and
+  `misere-solver` for misère play.
 - `src/sweep.ts`, `src/parallel.ts`, `src/shard.ts`: parameter sweeps, optionally across processes.
 - `src/tournament.ts`, `src/cli.ts`, `src/registry.ts`: duplicate matches and the command line.
 
@@ -181,7 +191,7 @@ Implement `Strategy` (`bid`, `discard`, `play`, and optionally `jokerSuit`), the
 
 ## Playing in the browser
 
-`web/` is a playable version. On your own, you sit South with the computer (`tuned20`) as your
+`web/` is a playable version. On your own, you sit South with the computer (`tuned21`) as your
 partner and both opponents. You can also play with friends. It uses the same rules engine and
 strategies as the test bench.
 

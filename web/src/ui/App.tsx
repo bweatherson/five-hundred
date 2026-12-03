@@ -84,6 +84,7 @@ export default function App({ session, onLeave, onNewGame }: { session: Session;
   const [showReview, setShowReview] = useState(false);
   const [selected, setSelected] = useState<Card[]>([]);
   const [jokerPending, setJokerPending] = useState(false);
+  const [bigBid, setBigBid] = useState<Bid | null>(null);
   const [pop, setPop] = useState<"last" | "bids" | null>(null);
   const toggle = (p: "last" | "bids") => setPop((cur) => (cur === p ? null : p));
   const { w, h } = useViewport();
@@ -103,12 +104,20 @@ export default function App({ session, onLeave, onNewGame }: { session: Session;
 
   useEffect(() => { setSelected([]); setShowReview(false); }, [phase, t.handNo]);
 
+  useEffect(() => { setBigBid(null); }, [phase, actor, t.handNo]);
+
   const trump = t.contract?.trump ?? null;
   const myHand = sortHand(t.hands[HUMAN], trump);
   const myTurnToPlay = phase === "play" && actor === HUMAN;
   const legal = myTurnToPlay ? t.legalPlays(HUMAN) : [];
   const discarding = phase === "discard" && t.contract?.bidder === HUMAN;
   const lastBids = t.lastBids();
+
+  // A 10 bid or an open misère can settle the whole game, so a stray tap shouldn't be enough to make one.
+  function clickBid(b: BidAction) {
+    if (b?.kind === "openMisere" || (b?.kind === "suit" && b.tricks === 10)) { setBigBid(b); return; }
+    session.act({ type: "bid", bid: b });
+  }
 
   function clickCard(c: Card) {
     if (discarding) {
@@ -179,7 +188,7 @@ export default function App({ session, onLeave, onNewGame }: { session: Session;
           )}
         </div>
 
-        <CenterPrompt t={t} actor={actor} onBid={(b) => session.act({ type: "bid", bid: b })} />
+        <CenterPrompt t={t} actor={actor} onBid={clickBid} />
 
         {discarding && (
           <div className="discard-bar">
@@ -210,6 +219,19 @@ export default function App({ session, onLeave, onNewGame }: { session: Session;
         {pop === "last" && t.play && t.play.tricks.length > 0 && <LastTrick t={t} onClose={() => setPop(null)} />}
         {pop === "bids" && t.auction.length > 0 && <BidHistory t={t} onClose={() => setPop(null)} />}
       </main>
+
+      {bigBid && (
+        <div className="modal-back">
+          <div className="modal confirm-bid" role="dialog" aria-label="Confirm your bid">
+            <h2>Bid <BidText bid={bigBid} />?</h2>
+            <p>{bigBid.kind === "openMisere" ? "You'd have to lose every trick, with your cards face up." : "You'd have to win all ten tricks."} If you don't, your side loses {bidValue(bigBid)} points.</p>
+            <div className="summary-actions">
+              <button className="primary" onClick={() => setBigBid(null)}>Go back</button>
+              <button className="ghost" onClick={() => { setBigBid(null); session.act({ type: "bid", bid: bigBid }); }}>Yes, bid <BidText bid={bigBid} /></button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {jokerPending && (
         <div className="modal-back">
@@ -455,7 +477,7 @@ function HandSummaryModal({ t, onNext, onReview }: { t: Table; onNext: () => voi
   const bt = v.side(teamOf(s.contract.bidder));
   const who = v.name(s.contract.bidder);
   const took = s.tricks[teamOf(s.contract.bidder)];
-  const title = s.score.made ? (bt === 0 ? "Contract made" : "They made it") : bt === 0 ? "We went down" : "They're set!";
+  const title = s.score.made ? (bt === 0 ? "Contract made" : "They made it") : bt === 0 ? "We went down" : "They went down";
   const mine = t.review.filter((r) => r.seat === v.me);
   const differ = mine.filter((r) => !r.same).length;
   const iAmReady = t.ready[v.me];

@@ -727,7 +727,7 @@ button.ghost.big { color: var(--text); }
 .rv-who { font-size: 11px; color: var(--muted); }
 .rv-foot { font-size: 12px !important; }
 /* Black suit symbols in bids shown on the dark table need a light ink. */
-:is(.contract-chip, .rv-line, .summary-line, .bid-high, .discard-bar, .bid-history) .bid-suit path[fill="var(--ink)"] { fill: #ece6d8; }
+:is(.contract-chip, .rv-line, .summary-line, .bid-high, .discard-bar, .bid-history, .confirm-bid) .bid-suit path[fill="var(--ink)"] { fill: #ece6d8; }
 
 /* ---------- Tablets ---------- */
 

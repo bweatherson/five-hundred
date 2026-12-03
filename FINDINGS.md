@@ -43,9 +43,10 @@ in [README.md](README.md).
 | `tuned18` | defenders win an opponent's top trump lead with the Joker (still keeping it under lower trumps) | +3.2 ± 0.2 pts/deal, +0.3 ± 0.0 win-prob vs `tuned17`; ±0.0 vs the field |
 | `tuned19` | ruff partner's winning side card only with the lowest trump that wins; cash side winners from the top (A before K) | +4.0 / +3.9 ± 0.2 pts/deal (two seeds), +0.4 ± 0.0 win-prob vs `tuned18`; +4.9 ± 0.5 vs the field |
 | `tuned20` | partner support by level: 1.25 when partner bid the strain at 6, 1.75 when higher (was 1.5) | +0.4 ± 0.2 pts/deal (three seeds), −0.1 ± 0.1 win-prob (two seeds) vs `tuned19`; +0.7 ± 0.9 vs the field. Adopted on the argument plus weak evidence |
+| `tuned21` | misère play: better ducking and opening lead for the bidder, short-suit leads for the defenders, and sampled plays and discard for both | +2.9 ± 0.3 pts/deal, +0.2 ± 0.0 win-prob vs `tuned20`; +2.6 ± 0.5 vs the field. Misères made 71% → 82% against `tuned20`, 72% against itself |
 | `sim:policy=tuned2` | simulation card play on top of `tuned2` | +29.6 pts/deal vs `tuned2` |
 
-## What goes into each decision (current best: `tuned20`, and `sim` for card play)
+## What goes into each decision (current best: `tuned21`, and `sim` for card play)
 
 ### Bidding (`tuned4`–`tuned6`)
 
@@ -253,6 +254,30 @@ opponent is void in isn't really boss.
 
   With the reserve, the bidder is out of trumps for only 12% of void leads (from 21%). Even so,
   defenders avoiding the bidder's void adds nothing on top (+0.2).
+
+**Re-tested as a strict rule against `tuned20`** (`neverBidderVoid`; 400k deals on each of seeds 21 and 22).
+A defender on lead never leads a side suit the bidder has shown out of, unless the bidder has also
+shown out of trumps or no trumps are unseen. `avoidBidderVoid` only chose among side suits; this version will lead a trump instead.
+
+| Variant | seed 21 | seed 22 |
+|---|---|---|
+| 1: always, even if it means leading the Joker | −0.3 ± 0.1 | −0.3 ± 0.1 |
+| 2: lead a trump if need be, but not the Joker | −0.3 ± 0.1 | −0.3 ± 0.1 |
+| 3: only when there is another side suit | −0.2 ± 0.1 | −0.2 ± 0.1 |
+| 3, bidder plays 2nd / 4th only | −0.0 / −0.2 | −0.1 / −0.1 |
+| 2, bidder plays 2nd / 4th only | −0.1 / −0.2 | −0.1 / −0.2 |
+
+Not adopted. Playing out both leads wherever variant 1 and `tuned20` disagree (52,431 leads in 400k
+deals, seed 31; points for the defenders, rule minus `tuned20`):
+
+- Overall −2.2 ± 0.8 per disputed lead. The bidder ruffs 88% of the void leads, but the final score is the
+  same either way 83% of the time; the rule is better in 8% and worse in 9%.
+- One trump unseen: −12.3 ± 2.3 (forcing out the last trump is good). Two or more: about even.
+- What the rule leads instead: a low side card −2.4 ± 0.9, a trump −13.1 ± 4.4, another side winner
+  +1.7 ± 1.9, the Joker +29.6 ± 10.5 (only 378 cases).
+- It isn't about wasting winners: −2.2 whether the card led into the void is a winner or a low card.
+- The sub-cases where the rule looks better would add only about 0.1 pts/deal between them, and were
+  picked out after the fact, so they need a fresh seed before anyone believes them.
 
 ### Defence
 
@@ -714,11 +739,75 @@ and plays each hand once per bidder/defender pairing on the same cards.
   suits whose lowest card has at most *k* unseen cards below it, vs low from the shortest suit
   (5,000 closed misère hands): *k* = 0 −2.7 ± 0.9, 1 −1.0 ± 0.5, 2 −0.3 ± 0.4; only when already void
   (`misereBid` 32): −2.0 / −0.8. Emptying a short suit is worth more than the safe lead.
+  (`tuned21` does better by weighing both; see the next section.)
 
 Open misère is still made far too often (84%). The defenders can see the bidder's hand and could
 plan to put the partner with the low card on lead; nothing does that yet. A search-based defence (`sim`, 20 worlds, every world
 solved exactly to the end) cut it to 80% against the heuristic's 90% on 60 hands (−10 ± 8), but took
 about 30 seconds of computing per hand: too slow for the web game as it stands.
+
+### Misère play, tested properly (`tuned21`)
+
+Misère is only about 3% of ordinary deals, so earlier tests saw few of them. `src/misere-lab.ts` makes
+more: one seat gets 4 of the 8 lowest cards (the two lowest of each suit), the other 39 cards are dealt
+at random, the auction runs, and the deal counts only if that seat wins it with a misère (about 1 deal
+in 18). **These deals say nothing about when to bid misère**, only how to play one. The main results
+were then repeated on ordinary deals (`natural-closed`).
+
+Solving finished hands with all the cards known showed where they are lost: almost always at the
+bidder's opening lead or the defenders' leads at tricks 2 and 3.
+
+**The bidder**
+
+- *Ace over a led 4* (seen in play: a defender leads the 4♦, the bidder has 5♦ A♦ and plays the ace with
+  the other defender still to play). The rule assumed the trick was lost and threw the highest card.
+  Playing the lowest and hoping (`misereBidDuck`): misères made +2.4 to +2.6 points.
+- *Opening lead* (every lead tried on 4,586 hands). The old rule was the lowest card of the shortest
+  suit. `misereOpen` picks the card with few lower cards out whose going leaves the suit safer, keeps a
+  card that can never win, and likes to clear a singleton: +2.8 against rule-following defenders, +4.5
+  against perfect ones. (Fitted on half the hands; it held up on the other half.) "Always the safest
+  card", "always the lowest card" and "longest suit" are all worse than the old rule.
+- *Leading a card that can win the trick* (the 7 with the 4, 5 and 6 out). From a two-card suit, leading the low card with even one
+  lower card out is far worse than the best lead from another suit: −22 ± 1 vs rules, −11 ± 3 vs
+  sampling (816 hands; with two or more out there were too few to measure). With a **lone** 7 it is no
+  worse than anything else, because it gets caught later anyway. Lone card led at once, minus the best other lead:
+
+  | Lower cards out | Hands | vs rules | vs perfect |
+  |---|---|---|---|
+  | 0 | 1,880 | +2.7 ± 0.4 | −0.7 ± 0.4 |
+  | 1 | 1,213 | +3.0 ± 0.4 | +9.7 ± 0.6 |
+  | 2 | 70 | +5.8 ± 2.1 | +10.6 ± 2.3 |
+  | 3 | 32 | +3.6 ± 4.3 | +9.2 ± 3.0 |
+  | 4 | 17 | −8.0 ± 6.4 | +6.7 ± 3.6 |
+
+**The defenders' leads** (10,203 leads at tricks 2–4). Always leading the lowest card wastes the cards
+that can never win a trick. Best simple rule: the lowest card of the shortest suit, counting the suit
+one longer if that card is the bottom one out (`misereDefLead=3`, tricks 1–3). As a rule on its own:
+misères made −1.2 ± 0.9.
+
+**Sampling** (`misereSearch`, `misere-search.ts`). Deal the unseen cards 40 ways that fit a misère bid
+and the voids shown. Score each card in each deal half by an exact solver (`misere-solver.ts`, all cards known)
+and half by playing the hand out with the rules. Either half alone is somewhat worse; 20 to 100 deals
+and looser or tighter assumptions about the bidder's hand make no real difference. The bidder's
+discard is sampled too (`misereSearchDiscard`).
+
+Misères made, 4,311 closed misères from 130,000 ordinary deals (seed 203):
+
+| Bidder | Defenders | Made |
+|---|---|---|
+| `tuned20` | `tuned20` | 71.2% |
+| `tuned21` | `tuned20` | 82.5% |
+| `tuned20` | `tuned21` | 65.9% |
+| `tuned21` | `tuned21` | 72.4% |
+
+So the bidder gains about 11 points and the defenders 5 to 10, and with both playing better the rate is
+about where it was (+1.2 ± 1.4). Misère bidding was therefore left alone. Most of the bidder's gain is the two rules and the sampled discard.
+Sampling the bidder's plays as well adds only +0.8 to +1.1 ± 1.0.
+
+Open misère (571 biased hands) is still nearly always made: 96.8% before, 99.8% with the improved bidder
+and defenders. These hands are unusually good, so this isn't the real-life rate.
+
+Thinking time on a Mac: plays about 10 ms (at most 0.6 s), the discard 0.2 s (at most 0.8 s).
 
 ### Jump bids and not pushing the opponents up (`tuned16`; partner support by level, `tuned20`)
 
