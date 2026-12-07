@@ -14,6 +14,10 @@ in [README.md](README.md).
   sampled from self-play games, and is scored by how much it changes each side's chance of winning
   the game. It uses a win-probability table (below). This is the right measure once the score matters.
 - **Full games to 500**, also duplicated (same sequence of deals, teams swapped): the final check.
+- **Winning only by bidding.** Since 7 December 2026 a side wins only by making a bid; the
+  defenders' score stops at 490. Earlier results used "first to 500 any way". Points per deal don't
+  depend on this. The win-probability table was rebuilt for the new rule; win-mode results before
+  that date used the old one.
 - Every opponent so far is from our own family of players, so "better" means better against these
   players, not necessarily against people.
 
@@ -44,9 +48,10 @@ in [README.md](README.md).
 | `tuned19` | ruff partner's winning side card only with the lowest trump that wins; cash side winners from the top (A before K) | +4.0 / +3.9 ± 0.2 pts/deal (two seeds), +0.4 ± 0.0 win-prob vs `tuned18`; +4.9 ± 0.5 vs the field |
 | `tuned20` | partner support by level: 1.25 when partner bid the strain at 6, 1.75 when higher (was 1.5) | +0.4 ± 0.2 pts/deal (three seeds), −0.1 ± 0.1 win-prob (two seeds) vs `tuned19`; +0.7 ± 0.9 vs the field. Adopted on the argument plus weak evidence |
 | `tuned21` | misère play: better ducking and opening lead for the bidder, short-suit leads for the defenders, and sampled plays and discard for both | +2.9 ± 0.3 pts/deal, +0.2 ± 0.0 win-prob vs `tuned20`; +2.6 ± 0.5 vs the field. Misères made 71% → 82% against `tuned20`, 72% against itself |
+| `tuned22` | the score boost (opponents about to win, or well behind) lets us keep competing but not jump: jump bids go no higher than the hand is worth without it | +0.2 ± 0.1 win-prob (two seeds), +0.4 ± 0.1 near 500, −0.1 ± 0.3 pts/deal vs `tuned21` |
 | `sim:policy=tuned2` | simulation card play on top of `tuned2` | +29.6 pts/deal vs `tuned2` |
 
-## What goes into each decision (current best: `tuned21`, and `sim` for card play)
+## What goes into each decision (current best: `tuned22`, and `sim` for card play)
 
 ### Bidding (`tuned4`–`tuned6`)
 
@@ -863,6 +868,29 @@ More support at either level loses. (Earlier, flat values: 0.5 −8.9, 1 −3.5,
 But 1.25 / 1.75 doesn't help win games: −0.1 ± 0.1 win-prob pts/deal on both seeds (60k), −0.1 ± 0.1
 near 500 (30k), and +0.7 ± 0.9 against the field. Weak evidence, but nothing clearly against, and the
 argument for it is strong: adopted as `tuned20`.
+
+### Score-driven bids and jumps (`tuned22`)
+
+Seen in play: partner bid 6NT, enough to win the game, and an opponent with a modest spade hand bid
+8♠ straight away. Two score rules add tricks to every estimate: +1 when the opponents hold a bid
+that wins them the game (`desperation`), and +1 when we are behind and they have 300 or more
+(`behindAdjust`). Jump bids (`tuned16`) then go straight to the highest level the boosted estimate
+allows. In 40,000 auctions from real game scores, the boost changed the bid in 40% of auctions, mostly
+6 → 7 and 6 → 8, with 8 → 10 now and then.
+
+Win-mode sweep, 100,000 deals vs `tuned21`, under the bid-to-win rule:
+
+| Change | Win-prob pts/deal |
+|---|---|
+| Jump no higher than the level without the boost (`boostJump=1`) | +0.2 ± 0.1 (seed 52: +0.2; near 500: +0.4) |
+| No jump at all when boosted (`boostJump=2`) | +0.1 ± 0.1 (seed 52: +0.2; near 500: +0.4) |
+| Half the desperation boost | −0.2 ± 0.1 |
+| No desperation boost | −0.8 ± 0.1 |
+| No boost for being behind | −0.4 ± 0.1 |
+| `boostJump=1` with half desperation / no behind boost | −0.1 / −0.3 |
+
+So the boost is right, but only as permission to keep competing. Jumping on it gives away games.
+`tuned22` uses `boostJump=1`.
 
 ### Partner's trumps (`tuned17`)
 

@@ -3,7 +3,7 @@
 import { makeStrategy } from "./registry.ts";
 import { collectOutcomes, saveScoreStates, saveWinTable, solveWinTable } from "./winprob.ts";
 import { playGame } from "./game.ts";
-import { DEFAULT_RULES } from "./rules.ts";
+import { DEFAULT_RULES, addHandScore, teamOf } from "./rules.ts";
 import { shuffle, makeRng } from "./rng.ts";
 
 const spec = process.argv[2] ?? "tuned2";
@@ -34,7 +34,7 @@ for (let g = 0; states.length < 30000; g++) {
   const sc: [number, number] = [0, 0];
   for (const h of r.hands) {
     states.push([sc[0], sc[1]]);
-    if (h.score) { sc[0] += h.score.points[0]; sc[1] += h.score.points[1]; }
+    if (h.score && h.contract) [sc[0], sc[1]] = addHandScore(sc, h.score.points, teamOf(h.contract.bidder), DEFAULT_RULES);
   }
 }
 saveScoreStates(shuffle(states, makeRng(5)));

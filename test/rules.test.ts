@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { makeDeck } from "../src/cards.ts";
 import {
-  Bid, DEFAULT_RULES, ALL_BIDS, bidRank, bidValue, effectiveSuit, gameWinner, legalBids, legalPlays,
+  Bid, DEFAULT_RULES, ALL_BIDS, addHandScore, bidRank, bidValue, effectiveSuit, gameWinner, legalBids, legalPlays,
   makeContract, scoreHand, trickWinnerIndex,
 } from "../src/rules.ts";
 
@@ -123,9 +123,17 @@ describe("scoring", () => {
     const rules = { ...R, bidderScoresTricks: true };
     expect(scoreHand(makeContract(suit(6, "S"), 0), [10, 0], rules).points).toEqual([350, 0]);
   });
-  it("ends the game at 500 however it is reached", () => {
-    expect(gameWinner([500, 100], 1, R)).toBe(0); // defenders reached 500 on tricks
-    expect(gameWinner([510, 520], 1, R)).toBe(1); // both: bidders win
+  it("only lets the bidders win: the defenders stop at 490", () => {
+    expect(addHandScore([480, 100], [40, 140], 1, R)).toEqual([490, 240]);
+    expect(addHandScore([480, 400], [30, 140], 1, R)).toEqual([490, 540]);
+    expect(addHandScore([480, 400], [0, -140], 1, R)).toEqual([480, 260]);
+    expect(gameWinner(addHandScore([480, 400], [30, 140], 1, R), 1, R)).toBe(1);
+  });
+  it("with the house rule, ends the game at 500 however it is reached", () => {
+    const any = { ...R, defendersCanWin: true };
+    expect(addHandScore([480, 100], [40, 140], 1, any)).toEqual([520, 240]);
+    expect(gameWinner([500, 100], 1, any)).toBe(0); // defenders reached 500 on tricks
+    expect(gameWinner([510, 520], 1, any)).toBe(1); // both: bidders win
     expect(gameWinner([-500, 100], 0, R)).toBe(1);
     expect(gameWinner([490, 100], 0, R)).toBe(null);
   });

@@ -10,6 +10,7 @@ import {
   activeSeats,
   bidLabel,
   effectiveSuit,
+  addHandScore,
   gameWinner,
   legalBids,
   legalPlays,
@@ -278,8 +279,7 @@ export function playGame(opts: PlayGameOptions): GameResult {
     hands.push(result);
     dealer = (dealer + 1) % 4;
     if (!result.score || !result.contract) continue;
-    scores[0] += result.score.points[0];
-    scores[1] += result.score.points[1];
+    [scores[0], scores[1]] = addHandScore(scores, result.score.points, teamOf(result.contract.bidder), rules);
     const w = gameWinner(scores, teamOf(result.contract.bidder), rules);
     if (w !== null) return { winner: w, scores, hands };
   }

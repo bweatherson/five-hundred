@@ -9,9 +9,11 @@ export interface HouseRules {
   misereTricks: boolean;
   /** Taking all ten tricks scores at least 250. */
   slam: boolean;
+  /** Winning: "bid" = only by making a bid (defenders stop at 490); "any" = reaching 500 any way. */
+  win: "bid" | "any";
 }
 
-export const STANDARD_RULES: HouseRules = { misere: "afterSeven", openMisere: "anytime", misereTricks: false, slam: true };
+export const STANDARD_RULES: HouseRules = { misere: "afterSeven", openMisere: "anytime", misereTricks: false, slam: true, win: "bid" };
 
 export const RULE_CHOICES: {
   key: keyof HouseRules;
@@ -52,6 +54,14 @@ export const RULE_CHOICES: {
       { value: false, label: "Scores the bid" },
     ],
   },
+  {
+    key: "win",
+    label: "Winning",
+    options: [
+      { value: "bid", label: "Only by making a bid" },
+      { value: "any", label: "Reach 500 any way" },
+    ],
+  },
 ];
 
 export function toRulesConfig(h: HouseRules): RulesConfig {
@@ -62,6 +72,7 @@ export function toRulesConfig(h: HouseRules): RulesConfig {
     openMisere: h.openMisere,
     misereTricksScore: h.misereTricks,
     slamMinimum: h.slam ? 250 : 0,
+    defendersCanWin: h.win === "any",
   };
 }
 
@@ -71,6 +82,7 @@ export function fromRulesConfig(r: RulesConfig): HouseRules {
     openMisere: r.openMisere ?? "anytime",
     misereTricks: r.misereTricksScore === true,
     slam: r.slamMinimum >= 250,
+    win: r.defendersCanWin === true ? "any" : "bid",
   };
 }
 

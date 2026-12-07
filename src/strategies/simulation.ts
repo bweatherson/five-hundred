@@ -9,7 +9,7 @@
 import { Card, Suit, SUITS, isJoker } from "../cards.ts";
 import { PlayView, Strategy } from "../player.ts";
 import { PlayState, applyPlay, cloneState, isHandOver, stepPlay } from "../game.ts";
-import { scoreHand, teamOf } from "../rules.ts";
+import { addHandScore, scoreHand, teamOf } from "../rules.ts";
 import { World, sampleWorld } from "./sampling.ts";
 import { solveEndgameFast as solveEndgame } from "./endgame-fast.ts";
 import { loadWinTable } from "../winprob.ts";
@@ -112,7 +112,7 @@ export function evaluate(view: PlayView, params: SimParams): { cand: Candidate; 
         // Play the deal out, then value the resulting game score.
         rollout(s, rollers, view.rng, 0);
         const pts = scoreHand(s.contract, s.teamTricks, s.rules).points;
-        const ns: [number, number] = [view.scores[0] + pts[0], view.scores[1] + pts[1]];
+        const ns = addHandScore(view.scores, pts, teamOf(s.contract.bidder), s.rules);
         const p0 = table!.after(ns, teamOf(s.contract.bidder), (1 - teamOf(view.dealer)) as 0 | 1);
         totals[i] += myTeam === 0 ? p0 : 1 - p0;
       } else {

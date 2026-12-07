@@ -32,6 +32,12 @@ export interface HeuristicParams {
   jump: boolean;
   /** With jump: stop at the cheapest bid that would win the game. */
   jumpToWin: boolean;
+  /**
+   * Jumps and the game score: 0 = jump to the level the score-boosted estimate allows; 1 = jump no
+   * higher than the level without the score boost (the boost only lets us keep competing); 2 = no
+   * jump at all when the score boost is positive.
+   */
+  boostJump: number;
   /** Jump: open (first bid of the auction) at the level below our maximum, when the maximum is at least this (0 = off). */
   jumpOpen: number;
   /** Don't push: pass instead of overcalling an opponent's bid when our estimate clears the bid by less than this (0 = off). */
@@ -241,6 +247,7 @@ export const DEFAULT_HEURISTIC: HeuristicParams = {
   openMisereDanger: 0,
   jump: false,
   jumpToWin: false,
+  boostJump: 0,
   jumpOpen: 0,
   noPush: 0,
   noPushMode: 0,
@@ -503,6 +510,7 @@ function chooseBid(v: BidView, p: HeuristicParams): BidAction {
 
   // Maximum level we are willing to go to in each strain.
   const maxLevel = {} as Record<Strain, number>;
+  const plainLevel = {} as Record<Strain, number>;
   const estimate = {} as Record<Strain, number>;
   for (const s of STRAINS) {
     const signals = (partnerStrains.has(s) ? supportFor(s) : 0)
@@ -511,12 +519,17 @@ function chooseBid(v: BidView, p: HeuristicParams): BidAction {
       - (opponentStrains.has(s) ? p.opponentStrainPenalty : 0);
     const est = estimateTricks(v.hand, s, p.estimateModel) + p.partnerTricks + p.kittyTricks + p.aggression + p.signalWeight * signals + scoreBoost;
     // Highest level whose (level-adjusted) estimate reaches it.
-    let lvl = Math.min(10, Math.floor(est));
-    if (p.aggression7 !== 0 || p.aggression8 !== 0) {
-      const adj = (L: number) => (L >= 7 ? p.aggression7 : 0) + (L >= 8 ? p.aggression8 : 0);
-      lvl = 5;
-      for (let L = 6; L <= 10; L++) if (est + adj(L) >= L) lvl = L;
-    }
+    const levelFor = (e: number) => {
+      let lvl = Math.min(10, Math.floor(e));
+      if (p.aggression7 !== 0 || p.aggression8 !== 0) {
+        const adj = (L: number) => (L >= 7 ? p.aggression7 : 0) + (L >= 8 ? p.aggression8 : 0);
+        lvl = 5;
+        for (let L = 6; L <= 10; L++) if (e + adj(L) >= L) lvl = L;
+      }
+      return lvl;
+    };
+    let lvl = levelFor(est);
+    plainLevel[s] = levelFor(est - scoreBoost);
     if (s === "NT" && p.ntMinAces > 0) {
       const aces = v.hand.filter((c) => rankOf(c) === 14 && !isJoker(c)).length + (p.ntJokerAce && v.hand.includes("JK") ? 1 : 0);
       if (aces < p.ntMinAces) lvl = 5;
@@ -548,6 +561,12 @@ function chooseBid(v: BidView, p: HeuristicParams): BidAction {
   const inBest = candidates.filter((b) => ceiling(b) === bestCeiling);
   inBest.sort((a, b) => bidValue(a) - bidValue(b));
   let chosen = p.jump ? inBest[inBest.length - 1] : inBest[0];
+  if (p.jump && p.boostJump > 0 && scoreBoost > 0 && chosen.kind === "suit") {
+    // The score boost lets us compete, not jump: go no higher than the unboosted level (2: the cheapest bid).
+    const cap = p.boostJump === 1 ? plainLevel[chosen.strain] : 0;
+    const ok = inBest.filter((b) => b.kind === "suit" && b.tricks <= cap);
+    chosen = ok.length > 0 ? ok[ok.length - 1] : inBest[0];
+  }
   if (p.jump && p.jumpToWin) {
     // No need to jump past the cheapest bid that wins the game.
     const wins = inBest.find((b) => ours + bidValue(b) >= v.rules.winScore);

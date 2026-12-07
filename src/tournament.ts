@@ -2,7 +2,7 @@
 // swapped, so both strategies hold exactly the same cards. This removes most of
 // the luck of the deal from the comparison.
 import { Strategy } from "./player.ts";
-import { DEFAULT_RULES, RulesConfig, bidLabel, teamOf } from "./rules.ts";
+import { DEFAULT_RULES, RulesConfig, addHandScore, bidLabel, teamOf } from "./rules.ts";
 import { HandResult, dealCards, playGame, playHand } from "./game.ts";
 import { deriveSeed, makeRng } from "./rng.ts";
 
@@ -171,7 +171,7 @@ export function duplicateScoredHands(
       const before = table.forTeam(aTeam, scores, dTeam);
       let after = before;
       if (r.contract && r.score) {
-        const ns: [number, number] = [scores[0] + r.score.points[0], scores[1] + r.score.points[1]];
+        const ns = addHandScore(scores, r.score.points, teamOf(r.contract.bidder), rules);
         const p0 = table.after(ns, teamOf(r.contract.bidder), (1 - dTeam) as 0 | 1);
         after = aTeam === 0 ? p0 : 1 - p0;
       } else {

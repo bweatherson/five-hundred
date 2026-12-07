@@ -5,7 +5,7 @@ import { Card, Suit, SUITS, isJoker } from "../../../src/cards.ts";
 import { Rng, makeRng } from "../../../src/rng.ts";
 import {
   AuctionEntry, Bid, BidAction, Contract, DEFAULT_RULES, HandScore, RulesConfig,
-  gameWinner, legalBids, legalPlays, makeContract, sameBid, scoreHand, teamOf,
+  addHandScore, gameWinner, legalBids, legalPlays, makeContract, sameBid, scoreHand, teamOf,
 } from "../../../src/rules.ts";
 import { CompletedTrick } from "../../../src/player.ts";
 import { PlayState, applyPlay, dealCards, defaultJokerSuit, seatToPlay, viewFor } from "../../../src/game.ts";
@@ -84,7 +84,7 @@ export class Table {
   gameNo = 1;
   private adviceRng: Rng;
 
-  constructor(aiSpec = "tuned21", seed = Date.now(), rules: RulesConfig = DEFAULT_RULES) {
+  constructor(aiSpec = "tuned22", seed = Date.now(), rules: RulesConfig = DEFAULT_RULES) {
     this.rules = rules;
     this.ai = makeStrategy(aiSpec);
     this.rng = makeRng(seed >>> 0);
@@ -242,8 +242,11 @@ export class Table {
 
   private finishHand() {
     const s = this.play!;
-    const score = scoreHand(s.contract, s.teamTricks, this.rules);
-    this.scores = [this.scores[0] + score.points[0], this.scores[1] + score.points[1]];
+    const raw = scoreHand(s.contract, s.teamTricks, this.rules);
+    const after = addHandScore(this.scores, raw.points, teamOf(s.contract.bidder), this.rules);
+    // Show what was actually added (the defenders' score can stop short of 500).
+    const score = { ...raw, points: [after[0] - this.scores[0], after[1] - this.scores[1]] as [number, number] };
+    this.scores = after;
     const winner = gameWinner(this.scores, teamOf(s.contract.bidder), this.rules);
     this.summary = { contract: s.contract, tricks: [s.teamTricks[0], s.teamTricks[1]], score, scoresAfter: [this.scores[0], this.scores[1]], winner };
     this.gameWinner = winner;

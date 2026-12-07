@@ -10,7 +10,7 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname } from "node:path";
 import { Strategy } from "./player.ts";
-import { DEFAULT_RULES, RulesConfig, gameWinner, teamOf } from "./rules.ts";
+import { DEFAULT_RULES, RulesConfig, addHandScore, gameWinner, teamOf } from "./rules.ts";
 import { dealCards, playHand } from "./game.ts";
 import { deriveSeed, makeRng } from "./rng.ts";
 
@@ -66,7 +66,7 @@ export class WinTable {
     return this.w[dealerTeam * N * N + i * N + j];
   }
 
-  /** P(team 0 wins) after a hand, using the bidder tie-break if both pass 500. */
+  /** P(team 0 wins) after a hand (`scores` from addHandScore). */
   after(scores: [number, number], bidderTeam: 0 | 1, nextDealerTeam?: 0 | 1): number {
     const w = gameWinner(scores, bidderTeam, this.rules);
     if (w !== null) return w === 0 ? 1 : 0;
@@ -106,7 +106,8 @@ export function solveWinTable(o: Outcomes, rules: RulesConfig = DEFAULT_RULES): 
           for (const { a, b, dBid, p } of outs) {
             // a = dealing team's change, b = other team's change
             const bidderTeam = (dBid ? d : nd) as 0 | 1;
-            v += d === 0 ? p * value(s0 + a, s1 + b, bidderTeam, nd) : p * value(s0 + b, s1 + a, bidderTeam, nd);
+            const [n0, n1] = addHandScore([s0, s1], d === 0 ? [a, b] : [b, a], bidderTeam, rules);
+            v += p * value(n0, n1, bidderTeam, nd);
           }
           const k = idx(d, s0, s1);
           delta = Math.max(delta, Math.abs(v - w[k]));

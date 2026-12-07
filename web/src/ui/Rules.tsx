@@ -149,8 +149,10 @@ export function HowToPlay({ rules }: { rules: HouseRules }) {
           </table>
         </div>
         <p>
-          The first side to 500 wins, even if it gets there on defence. If both sides pass 500 on the same hand,
-          the bidders win. A side that falls to −500 loses.
+          {rules.win === "any"
+            ? "The first side to 500 wins, even if it gets there on defence. If both sides pass 500 on the same hand, the bidders win."
+            : "A side wins by making a bid that takes its score to 500 or more. You can't win on defence: the defenders' score stops at 490."}{" "}
+          A side that falls to −500 loses.
         </p>
       </section>
       {!isStandard(rules) && <p className="rules-foot">This describes your house rules. Change them under House rules.</p>}

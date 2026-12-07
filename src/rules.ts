@@ -23,6 +23,11 @@ export interface RulesConfig {
   bidderScoresTricks: boolean;
   /** Points per trick for the defenders (and for bidders, if bidderScoresTricks). */
   pointsPerTrick: number;
+  /**
+   * The defenders can win the game on tricks. If false (standard), a side wins only by making a
+   * bid: the defenders' score stops 10 short of the win score.
+   */
+  defendersCanWin: boolean;
 }
 
 export const DEFAULT_RULES: RulesConfig = {
@@ -35,6 +40,7 @@ export const DEFAULT_RULES: RulesConfig = {
   slamMinimum: 250,
   bidderScoresTricks: false,
   pointsPerTrick: 10,
+  defendersCanWin: false,
 };
 
 // ---------------------------------------------------------------------------
@@ -261,9 +267,26 @@ export function scoreHand(contract: Contract, tricks: [number, number], rules: R
 }
 
 /**
+ * The scores after a hand. Unless the defenders can win on tricks, their score stops 10 short of
+ * the win score (it is never lowered if it is already past that).
+ */
+export function addHandScore(
+  scores: readonly [number, number] | number[],
+  points: readonly [number, number] | number[],
+  bidderTeam: 0 | 1,
+  rules: RulesConfig,
+): [number, number] {
+  const out: [number, number] = [scores[0] + points[0], scores[1] + points[1]];
+  const dt = 1 - bidderTeam;
+  const cap = rules.winScore - 10;
+  if (!rules.defendersCanWin && out[dt] > cap) out[dt] = Math.max(cap, scores[dt]);
+  return out;
+}
+
+/**
  * After a hand, decide whether the game is over. Returns the winning team, or
- * null if play continues. Reaching the win score wins however it is reached;
- * if both teams reach it on the same hand, the bidders win.
+ * null if play continues. Reaching the win score wins. If both teams reach it on the same hand
+ * (only possible when the defenders can win on tricks), the bidders win.
  */
 export function gameWinner(
   scores: [number, number],

@@ -34,3 +34,13 @@ describe("partner support by level (tuned20)", () => {
     expect(makeStrategy("tuned19").bid(after(7))).toBeNull();
   });
 });
+
+describe("score boost without the jump (tuned22)", () => {
+  it("competes when well behind, but doesn't jump to 8 on the boost", () => {
+    // We (seat 3) have 90; they have 320. Worth about 7♥ on its own.
+    const hand: Card[] = ["9C", "5H", "4D", "9S", "8S", "AS", "5C", "JD", "JH", "JK"];
+    const v = { seat: 3, dealer: 2, rules: DEFAULT_RULES, scores: [320, 90] as [number, number], hand, auction: [], rng: makeRng(1), legal: legalBids([], DEFAULT_RULES) };
+    expect(makeStrategy("tuned21").bid(v)).toEqual({ kind: "suit", tricks: 8, strain: "H" });
+    expect(makeStrategy("tuned22").bid(v)).toEqual({ kind: "suit", tricks: 7, strain: "H" });
+  });
+});
