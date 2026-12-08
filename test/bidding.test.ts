@@ -44,3 +44,17 @@ describe("score boost without the jump (tuned22)", () => {
     expect(makeStrategy("tuned22").bid(v)).toEqual({ kind: "suit", tricks: 7, strain: "H" });
   });
 });
+
+describe("open misère judged with the kitty (tuned23)", () => {
+  // Low cards in three suits and a lone high diamond: the 10♦ (and most diamonds the kitty brings) can go in the discard.
+  const v = (hand: Card[]) => ({ seat: 1, dealer: 0, rules: DEFAULT_RULES, scores: [0, 0] as [number, number], hand, auction: [], rng: makeRng(1), legal: legalBids([], DEFAULT_RULES) });
+  it("bids open misère with a lone 10♦ and low cards elsewhere, where tuned22 passes", () => {
+    const hand: Card[] = ["5S", "6S", "8S", "5C", "7C", "9C", "4H", "6H", "8H", "TD"];
+    expect(makeStrategy("tuned22").bid(v(hand))).toBeNull();
+    expect(makeStrategy("tuned23").bid(v(hand))).toEqual({ kind: "openMisere" });
+  });
+  it("doesn't bid it on a hand with high cards in every suit", () => {
+    const hand: Card[] = ["5S", "QS", "KS", "5C", "JC", "AC", "4H", "QH", "AH", "KD"];
+    expect(makeStrategy("tuned23").bid(v(hand))?.kind).not.toBe("openMisere");
+  });
+});

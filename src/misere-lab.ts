@@ -11,16 +11,19 @@
 //   npx tsx src/misere-lab.ts defleads <deals> <seed> <closed|open> "bidderSpec/defenderSpec/strongSpec" [worlds]
 //     the same for the defenders' leads at tricks 2-4 (strongSpec plays both sides in the last column).
 //
-// Use natural-closed or natural-open in place of closed or open for ordinary deals.
+// Use natural-closed or natural-open in place of closed or open for ordinary deals, and closed-as-open
+// (or natural-closed-as-open) to play the hands that won with misère as open misère.
 // Work is split over 8 processes. Only about 1 deal in 18 becomes a closed misère.
 import { spawn } from "node:child_process";
+import { writeFileSync } from "node:fs";
+import { misereGapRisk } from "./strategies/heuristic.ts";
 import { fileURLToPath } from "node:url";
 import { PlayState, applyPlay, cloneState, continuePlay, defaultJokerSuit, isHandOver, seatToPlay, stepPlay, viewFor } from "./game.ts";
 import { Card, isJoker, makeDeck } from "./cards.ts";
 import { makeRng, deriveSeed } from "./rng.ts";
 import { makeStrategy } from "./registry.ts";
 import { meanCI } from "./tournament.ts";
-import { teamOf } from "./rules.ts";
+import { makeContract, teamOf } from "./rules.ts";
 import { Strategy } from "./player.ts";
 import { misereDeal, startPlay } from "./misere-deals.ts";
 import { MisereSolver, cardId } from "./strategies/misere-solver.ts";
@@ -32,32 +35,44 @@ const DECK_BY_ID: Record<number, Card> = Object.fromEntries(makeDeck().map((c) =
 const args = process.argv.slice(2);
 const worker = args[0] === "worker" ? args.splice(0, 3) : null;
 const [cmd, dealsArg, seedArg, kind, ...pairs] = args;
-const deals = Number(dealsArg), seed = Number(seedArg), open = /open/.test(kind), natural = /natural/.test(kind);
+const deals = Number(dealsArg), seed = Number(seedArg), asOpen = /as-open/.test(kind), open = /open/.test(kind) && !asOpen, natural = /natural/.test(kind);
 
 if (worker) {
   const from = Number(worker[1]), count = Number(worker[2]);
   const bidding = makeStrategy("tuned20");
-  const specs = pairs.filter((p) => /[a-z]/.test(p)).map((p) => p.split("/").map((s) => makeStrategy(s)));
+  // "oracle" as the defenders: they see every card and play to beat the bid whenever they can.
+  // "perfect" as the defenders: both sides see every card (the result needs no play).
+  const specs = pairs.filter((p) => /[a-z]/.test(p)).map((p) => p.split("/").map((s) => (s === "oracle" || s === "perfect" ? null : makeStrategy(s))));
+  const kinds = pairs.filter((p) => /[a-z]/.test(p)).map((p) => p.split("/")[1]);
   for (let i = from; i < from + count; i++) {
     const d = misereDeal(seed, i, bidding, open, natural);
     if (!d) continue;
+    // Misère hands played as open misère instead.
+    if (asOpen) d.contract = makeContract({ kind: "openMisere" }, d.contract.bidder);
     if (cmd === "match") {
       const t: number[] = [];
-      const made = specs.map(([b, def]) => {
-        const st = startPlay(d, b);
+      const made = specs.map(([b, def], k) => {
+        const st = startPlay(d, b!);
         const t0 = performance.now();
-        continuePlay(st, seats(d.contract.bidder, b, def), makeRng(deriveSeed(seed, i, 1000)));
+        if (kinds[k] === "perfect") {
+          const solver = new MisereSolver();
+          const bidder = d.contract.bidder;
+          solver.load([bidder, (bidder + 1) % 4, (bidder + 3) % 4].map((s) => st.hands[s].map(cardId)));
+          t.push(performance.now() - t0);
+          return st.hands[bidder].some((c) => solver.tryCard(0, cardId(c), -1, -1, 0, 2)) ? 1 : 0;
+        }
+        continuePlay(st, seats(d.contract.bidder, b!, def ?? oracle(st)), makeRng(deriveSeed(seed, i, 1000)));
         t.push(performance.now() - t0);
         return st.teamTricks[teamOf(d.contract.bidder)] === 0 ? 1 : 0;
       });
-      process.stdout.write(JSON.stringify({ i, made, t }) + "\n");
+      process.stdout.write(JSON.stringify({ i, made, t, risk: misereGapRisk(d.hands[d.contract.bidder], 0, 0.5) }) + "\n");
     } else if (cmd === "leads") {
-      process.stdout.write(JSON.stringify({ i, ...openingLeads(startPlay(d, specs[0][0]), specs[0], Number(pairs[1] ?? 30), i) }) + "\n");
+      process.stdout.write(JSON.stringify({ i, ...openingLeads(startPlay(d, specs[0][0]!), (specs[0] as Strategy[]), Number(pairs[1] ?? 30), i) }) + "\n");
     } else if (cmd === "defleads") {
-      defenderLeads(startPlay(d, specs[0][0]), specs[0], Number(pairs[1] ?? 30), i);
+      defenderLeads(startPlay(d, specs[0][0]!), (specs[0] as Strategy[]), Number(pairs[1] ?? 30), i);
     } else {
-      const st = startPlay(d, specs[0][0]);
-      for (const m of mistakes(st, specs[0][0], specs[0][1], makeRng(deriveSeed(seed, i, 1000)))) process.stdout.write(JSON.stringify({ i, ...m }) + "\n");
+      const st = startPlay(d, specs[0][0]!);
+      for (const m of mistakes(st, specs[0][0]!, specs[0][1]!, makeRng(deriveSeed(seed, i, 1000)))) process.stdout.write(JSON.stringify({ i, ...m }) + "\n");
     }
   }
 } else {
@@ -72,6 +87,7 @@ if (worker) {
   })));
   const rows = outs.flatMap((o) => o.split("\n").filter(Boolean).map((l) => JSON.parse(l)));
   if (cmd === "match") report(rows);
+  if (process.env.ROWS) writeFileSync(process.env.ROWS, rows.map((r) => JSON.stringify(r)).join("\n"));
   else for (const r of rows) console.log(JSON.stringify(r));
 }
 
@@ -79,8 +95,27 @@ function seats(bidder: number, b: Strategy, d: Strategy): Strategy[] {
   return [0, 1, 2, 3].map((s) => (teamOf(s) === teamOf(bidder) ? b : d));
 }
 
+/** Defenders who see every card in `st` (as play goes on) and beat the bid whenever any card does. */
+function oracle(st: PlayState): Strategy {
+  const solver = new MisereSolver(), plain = makeStrategy("tuned22:misereSearch=0");
+  return {
+    ...plain, name: "oracle",
+    play: (v) => {
+      const card = plain.play(v);
+      if (v.legal.length === 1) return card;
+      const bidder = st.contract.bidder, order = [bidder, (bidder + 1) % 4, (bidder + 3) % 4];
+      const win = currentWinner(v);
+      const led = v.ledSuit === null ? -1 : "SCDH".indexOf(v.ledSuit);
+      solver.load(order.map((s) => st.hands[s].map(cardId)));
+      const p = order.indexOf(v.seat);
+      const beats = (c: Card) => !solver.tryCard(p, cardId(c), led, win ? (win.power === 100 ? 20 : win.power - 4) : -1, win ? order.indexOf(win.seat) : p, 2 - v.current.length);
+      return beats(card) ? card : v.legal.find(beats) ?? card;
+    },
+  };
+}
+
 function report(rows: { made: number[]; t: number[] }[]) {
-  console.log(`${open ? "Open misère" : "Misère"}: ${rows.length} hands from ${deals} ${natural ? "ordinary" : "biased"} deals, seed ${seed}. Made %, and the difference from the first pairing.`);
+  console.log(`${asOpen ? "Misère played open" : open ? "Open misère" : "Misère"}: ${rows.length} hands from ${deals} ${natural ? "ordinary" : "biased"} deals, seed ${seed}. Made %, and the difference from the first pairing.`);
   pairs.forEach((p, k) => {
     const m = meanCI(rows.map((r) => r.made[k]));
     const d = meanCI(rows.map((r) => r.made[k] - r.made[0]));

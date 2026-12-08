@@ -170,7 +170,9 @@ npx tsx src/misere-lab.ts match 20000 1 closed "tuned20/tuned20" "tuned21/tuned2
 ```
 
 Each pair is bidder/defenders, and it prints how often the misère is made. Use `natural-closed` for
-ordinary deals. The top of `src/misere-lab.ts` lists the other commands.
+ordinary deals, and `closed-as-open` (or `natural-closed-as-open`) to play the misère hands as open
+misère. For the defenders, `oracle` sees every card and `perfect` means best play on both sides.
+The top of `src/misere-lab.ts` lists the other commands.
 
 ## Layout
 
@@ -191,7 +193,7 @@ Implement `Strategy` (`bid`, `discard`, `play`, and optionally `jokerSuit`), the
 
 ## Playing in the browser
 
-`web/` is a playable version. On your own, you sit South with the computer (`tuned22`) as your
+`web/` is a playable version. On your own, you sit South with the computer (`tuned23`) as your
 partner and both opponents. You can also play with friends. It uses the same rules engine and
 strategies as the test bench.
 

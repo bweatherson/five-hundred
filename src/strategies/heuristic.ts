@@ -1,6 +1,6 @@
 // A rule-of-thumb player with tunable parameters, so that variants can be
 // tested against each other (e.g. bold vs cautious bidding).
-import { Card, Suit, SUITS, isJoker, rankOf, suitOf } from "../cards.ts";
+import { Card, Suit, SUITS, isJoker, makeDeck, rankOf, suitOf } from "../cards.ts";
 import { Bid, BidAction, Strain, STRAINS, bidValue, teamOf, effectiveSuit, isLeftBower, isRightBower, isTrump } from "../rules.ts";
 import { BidView, DiscardView, PlayView, Strategy } from "../player.ts";
 import { knownVoids } from "./sampling.ts";
@@ -28,6 +28,8 @@ export interface HeuristicParams {
   misereDanger: number;
   /** Max dangerous cards, judged strictly, to bid open misère; -1 disables. */
   openMisereDanger: number;
+  /** With > 0: judge open misère on this many sampled kitties (pick up three unseen cards, discard by misereGapDiscard), averaging the risk. */
+  openMisereKitty: number;
   /** Bid straight to our maximum instead of the cheapest legal bid. */
   jump: boolean;
   /** With jump: stop at the cheapest bid that would win the game. */
@@ -245,6 +247,7 @@ export const DEFAULT_HEURISTIC: HeuristicParams = {
   partnerSupport6: -1,
   misereDanger: 2,
   openMisereDanger: 0,
+  openMisereKitty: 0,
   jump: false,
   jumpToWin: false,
   boostJump: 0,
@@ -543,7 +546,9 @@ function chooseBid(v: BidView, p: HeuristicParams): BidAction {
   // Misère options
   const gap = p.misereModel === "gap";
   const misereRisk = gap ? misereGapRisk(v.hand, p.misereSlack, p.misereVoidCredit) : misereDangers(v.hand).length;
-  const openRisk = gap ? misereGapRisk(v.hand, 0, p.misereVoidCredit / 2) : misereDangers(v.hand, true).length;
+  const openRisk = !gap ? misereDangers(v.hand, true).length
+    : p.openMisereKitty > 0 && v.legal.some((b) => b.kind === "openMisere") ? kittyRisk(v.hand, p.openMisereKitty, p.misereVoidCredit / 2)
+    : misereGapRisk(v.hand, 0, p.misereVoidCredit / 2);
   if (p.misereDanger >= 0 && misereRisk <= p.misereDanger) {
     const m = v.legal.find((b) => b.kind === "misere");
     if (m) candidates.push(m);
@@ -634,6 +639,22 @@ export function misereOpeningLead(mine: Card[], unseen: Card[]): Card {
     });
   }
   return best;
+}
+
+/** Average open-misère risk after picking up a random kitty and discarding three, over `n` kitties (seeded by the hand). */
+export function kittyRisk(hand: Card[], n: number, voidCredit: number): number {
+  const unseen = makeDeck().filter((c) => !hand.includes(c));
+  let x = 0;
+  for (const c of hand) for (let i = 0; i < c.length; i++) x = (Math.imul(x, 31) + c.charCodeAt(i)) | 0;
+  const rnd = () => { x = (Math.imul(x, 1103515245) + 12345) | 0; return ((x >>> 8) & 0xffffff) / 0x1000000; };
+  let total = 0;
+  for (let k = 0; k < n; k++) {
+    for (let i = 0; i < 3; i++) { const j = i + Math.floor(rnd() * (unseen.length - i)); const t = unseen[i]; unseen[i] = unseen[j]; unseen[j] = t; }
+    const thirteen = [...hand, ...unseen.slice(0, 3)];
+    const disc = misereGapDiscard(thirteen);
+    total += misereGapRisk(thirteen.filter((c) => !disc.includes(c)), 0, voidCredit);
+  }
+  return total / n;
 }
 
 export function misereGapDiscard(thirteen: Card[]): Card[] {

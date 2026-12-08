@@ -49,9 +49,10 @@ in [README.md](README.md).
 | `tuned20` | partner support by level: 1.25 when partner bid the strain at 6, 1.75 when higher (was 1.5) | +0.4 ± 0.2 pts/deal (three seeds), −0.1 ± 0.1 win-prob (two seeds) vs `tuned19`; +0.7 ± 0.9 vs the field. Adopted on the argument plus weak evidence |
 | `tuned21` | misère play: better ducking and opening lead for the bidder, short-suit leads for the defenders, and sampled plays and discard for both | +2.9 ± 0.3 pts/deal, +0.2 ± 0.0 win-prob vs `tuned20`; +2.6 ± 0.5 vs the field. Misères made 71% → 82% against `tuned20`, 72% against itself |
 | `tuned22` | the score boost (opponents about to win, or well behind) lets us keep competing but not jump: jump bids go no higher than the hand is worth without it | +0.2 ± 0.1 win-prob (two seeds), +0.4 ± 0.1 near 500, −0.1 ± 0.3 pts/deal vs `tuned21` |
+| `tuned23` | open misère judged with the kitty: try 40 random kitties, discard three each time, and bid open misère when the average risk left is at most 2 (was: at most 0 risks in the ten cards) | +8.4 ± 0.9 pts/deal, +1.1 ± 0.1 win-prob, +1.0 ± 0.1 near 500 vs `tuned22`; +20.8 ± 1.1 vs the field |
 | `sim:policy=tuned2` | simulation card play on top of `tuned2` | +29.6 pts/deal vs `tuned2` |
 
-## What goes into each decision (current best: `tuned22`, and `sim` for card play)
+## What goes into each decision (current best: `tuned23`, and `sim` for card play)
 
 ### Bidding (`tuned4`–`tuned6`)
 
@@ -84,7 +85,9 @@ at the 7 level (but not 8+), because the estimate's spread is narrower for stron
    any suit where our own hand is worth 2.5+ tricks.
 7. **Misère:** count cards at risk. A card is risky if more lower cards in its suit are out than we
    hold below it, with one card of slack. Each void cancels one risk. Bid misère with at most 1 net
-   risk (it's only legal after a 7 bid). Bid open misère with 0 risks.
+   risk (it's only legal after a 7 bid). Open misère (`tuned23`): deal the hand 40 random kitties, put
+   away the three worst cards each time, and bid it when the average risk left (no slack, half credit
+   for voids) is at most 2.
 
 ### Kitty (`tuned3`, `tuned4`)
 
@@ -891,6 +894,47 @@ Win-mode sweep, 100,000 deals vs `tuned21`, under the bid-to-win rule:
 
 So the boost is right, but only as permission to keep competing. Jumping on it gives away games.
 `tuned22` uses `boostJump=1`.
+
+### Open misère, judged with the kitty (`tuned23`)
+
+The question was whether the defence against open misère could use more thinking time, since it sees
+the bidder's hand. It can't gain much. A new lab mode (`misere-lab.ts`, defenders `oracle`) lets the
+defenders see every card; against `tuned22`'s bidding and play:
+
+| Deals | Open misères | Made vs `tuned22` defence | Made vs all-seeing defence |
+|---|---|---|---|
+| Biased toward misère | 792 | 99.9% | 99.9% |
+| Ordinary | 197 | 94.9% | 94.4% |
+
+The real finding was that open misère was bid only on hands that can't lose. Playing the ordinary
+misères from 60,000 ordinary deals as open misère instead (mode `natural-closed-as-open`, 1,973
+hands), grouped by the open-misère risk of the ten cards before the kitty:
+
+| Risk | Hands | Made closed | Made open | Points, closed | Points, open |
+|---|---|---|---|---|---|
+| 0.5 | 52 | 90% | 88% | +200 | +380 |
+| 1 | 35 | 77% | 74% | +135 | +240 |
+| 1.5 | 183 | 91% | 80% | +205 | +300 |
+| 2 | 89 | 90% | 78% | +200 | +280 |
+| 2.5 | 341 | 80% | 62% | +150 | +120 |
+| 3.5 | 346 | 71% | 51% | +105 | +10 |
+
+The ten-card count misses what the kitty does: a lone 10♦ with low cards elsewhere is one risk, but it
+nearly always goes in the discard and leaves a void. Averaging the risk over 40 sampled kitties (pick
+up three unseen cards, discard by the misère rule) sorts the hands better: ≤ 0 made 93%, 0.5 82%,
+1 74%, 1.5–2 about 60%, 2.5+ about 40%.
+
+Full-game sweeps, 100,000 deals vs `tuned22` (seed 71/72 for the ten-card threshold, 74 for the kitty):
+
+| Bid open misère when | Pts/deal | Win-prob |
+|---|---|---|
+| ten-card risk ≤ 1 / 1.5 / 2 / 2.5 | +0.7 / +1.7 / +2.9 / +3.5 | +0.1 / +0.2 / +0.3 / +0.5 |
+| ten-card risk ≤ 3 / 3.5 / 4 | +6.0 / +1.9 / −0.9 | +0.8 / +0.7 / +0.9 |
+| kitty risk ≤ 1 / 1.5 / 2 / 2.5 | +4.1 / +6.6 / +8.3 / +6.8 | +0.4 / +0.7 / +1.1 / +1.3 |
+
+`tuned23` uses kitty risk ≤ 2. It does better than the single-hand table suggests because open
+misère outranks every 10 bid: a bid that's sometimes lost also stops the other side's big contracts.
+Against the field it gains +20.8 points a deal, since older players defend open misère worse.
 
 ### Partner's trumps (`tuned17`)
 
